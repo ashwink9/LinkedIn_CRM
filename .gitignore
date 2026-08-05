@@ -1,0 +1,37 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Personal data (LinkedIn exports contain names, emails, URLs)
+*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude config
+.claude/
+
+# Zip archives (keep source, not archives)
+*.zip
+
+# Optional: USCIS H1B data (large, download separately)
+# employer_targeting_engine/data/h1b_employer_datahub.csv
