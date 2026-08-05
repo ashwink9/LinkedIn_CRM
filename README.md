@@ -13,7 +13,6 @@ A Python-powered **LinkedIn network intelligence platform** that transforms your
   - [Strategic CRM](#2-strategic-crm--decision-maker-targeting)
   - [Location CRM](#3-location-crm--geographic--h1b-targeting)
   - [Employer Targeting Engine](#4-employer-targeting-engine--h1b-gated-ranking)
-  - [Web Dashboard](#5-web-dashboard)
 - [Data Lineage](#data-lineage)
 - [Getting Started](#getting-started)
 - [Terminal Commands](#terminal-commands)
@@ -42,7 +41,7 @@ This system ingests two files exported from LinkedIn — your **Connections** an
 
 ## System Architecture
 
-The system is organized into **three main query modules**, each with a scoring engine (Python class) and an interactive CLI, plus the Employer sub-package and static web dashboard:
+The system is organized into **three main query modules**, each with a scoring engine (Python class) and an interactive CLI, plus the Employer sub-package:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -152,17 +151,6 @@ FINAL = sponsorship_multiplier × weighted_sum(
 
 ---
 
-### 5. Web Dashboard
-
-A single-page HTML dashboard ([linkedin_dashboard.html](file:///Users/ashwinnair/Desktop/LinkedIn_CRM/linkedin_dashboard.html)) with a modern purple gradient UI providing:
-* Network statistics overview
-* 6 preset job search goal buttons
-* Custom search bar
-* Scored contact cards with expandable score breakdowns
-* One-click outreach message copy
-
----
-
 ## Data Lineage
 
 ```
@@ -247,5 +235,4 @@ python3 linkedin_location_query.py
 | **Python 3** | Core language for all scoring engines and CLIs |
 | **pandas** | DataFrame operations, CSV I/O, H1B filings mapping |
 | **numpy** | Numerical scoring calculations |
-| **HTML/CSS/JS** | Web dashboard interface |
 | **Regex** | Title classification, keyword matching, company normalization |

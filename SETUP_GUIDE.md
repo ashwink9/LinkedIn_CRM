@@ -50,20 +50,7 @@ This gives you:
 - Auto-generated personalized messages
 - Results saved to CSV
 
-### Option 2: Interactive Dashboard (Visual)
-
-Open this file in your browser:
-```bash
-open /home/claude/linkedin_dashboard.html
-```
-
-This gives you:
-- Beautiful visual interface
-- One-click searches for common goals
-- Score breakdowns and contact cards
-- Copy-paste ready messages
-
-### Option 3: Ask Claude Directly (Right Here!)
+### Option 2: Ask Claude Directly (Right Here!)
 
 Just tell me what you're looking for, and I'll run the analysis. For example:
 - "Find me connections at Stripe or Plaid"
