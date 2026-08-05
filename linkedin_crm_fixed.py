@@ -115,42 +115,61 @@ class LinkedInCRM:
     def _load_h1b_filings(self):
         self.h1b_companies = set()
         self.h1b_mapped_companies = set()
+        h1b_norm = {}
         
+        # 1. Load official filings
         filings_path = '2025 H1b - H1B Filings 2025.csv'
         if os.path.exists(filings_path):
             try:
                 h1b_df = pd.read_csv(filings_path)
                 h1b_names = h1b_df['Employer (Petitioner) Name'].dropna().unique()
-                h1b_norm = {}
                 for hn in h1b_names:
                     norm = self._normalize_company_name_h1b(hn)
                     if norm:
                         if norm not in h1b_norm:
                             h1b_norm[norm] = []
                         h1b_norm[norm].append(hn)
-                
-                # Normalize unique companies in our connections
-                conn_companies = self.connections['Company'].dropna().unique()
-                for cc in conn_companies:
-                    nc = self._normalize_company_name_h1b(cc)
-                    if not nc:
-                        continue
-                    # 1. Exact normalized match
-                    if nc in h1b_norm:
-                        self.h1b_mapped_companies.add(cc.lower().strip())
-                        continue
-                    # 2. Strict prefix/suffix match
-                    if len(nc) >= 4 and len(nc.split()) >= 2:
-                        found = False
-                        for nh in h1b_norm.keys():
-                            if nh.startswith(nc) or nh.endswith(nc):
-                                self.h1b_mapped_companies.add(cc.lower().strip())
-                                found = True
-                                break
-                        if found:
-                            continue
             except Exception as e:
                 print(f"⚠️ Error loading H1B filings in Base CRM: {e}")
+                
+        # 2. Load H1b startups list
+        startups_path = 'H1b_Startups.csv'
+        if os.path.exists(startups_path):
+            try:
+                startups_df = pd.read_csv(startups_path, skiprows=2)
+                startup_names = startups_df['Company'].dropna().unique()
+                for sn in startup_names:
+                    norm = self._normalize_company_name_h1b(sn)
+                    if norm:
+                        if norm not in h1b_norm:
+                            h1b_norm[norm] = []
+                        h1b_norm[norm].append(sn)
+            except Exception as e:
+                print(f"⚠️ Error loading H1B startups in Base CRM: {e}")
+                
+        # 3. Match against connections
+        try:
+            conn_companies = self.connections['Company'].dropna().unique()
+            for cc in conn_companies:
+                nc = self._normalize_company_name_h1b(cc)
+                if not nc:
+                    continue
+                # Exact normalized match
+                if nc in h1b_norm:
+                    self.h1b_mapped_companies.add(cc.lower().strip())
+                    continue
+                # Strict prefix/suffix match
+                if len(nc) >= 4 and len(nc.split()) >= 2:
+                    found = False
+                    for nh in h1b_norm.keys():
+                        if nh.startswith(nc) or nh.endswith(nc):
+                            self.h1b_mapped_companies.add(cc.lower().strip())
+                            found = True
+                            break
+                    if found:
+                        continue
+        except Exception as e:
+            print(f"⚠️ Error mapping connections in Base CRM: {e}")
 
     def has_h1b_filing(self, company):
         if not company or pd.isna(company):

@@ -24,18 +24,18 @@ _HUB_PATH = os.path.join(_DATA_DIR, "h1b_employer_datahub.csv")
 
 
 def _load_hub():
-    """Load the official USCIS H-1B Employer Data Hub CSV if present.
-
-    The hub export columns vary by year; we look for an employer-name column
-    and an approvals/petitions column heuristically so it 'just works'.
-    Returns {normalized_name: {level, approx_lca, cap_exempt, source}}.
-    """
-    if not os.path.exists(_HUB_PATH):
-        return {}
+    """Load the official USCIS H-1B Employer Data Hub CSV if present."""
+    path = _HUB_PATH
+    if not os.path.exists(path):
+        root_path = os.path.join(os.path.dirname(__file__), "..", "..", "2025 H1b - H1B Filings 2025.csv")
+        if os.path.exists(root_path):
+            path = root_path
+        else:
+            return {}
     try:
-        df = pd.read_csv(_HUB_PATH)
+        df = pd.read_csv(path)
     except Exception as e:  # pragma: no cover - defensive
-        print(f"[h1b_db] Could not read {_HUB_PATH}: {e}")
+        print(f"[h1b_db] Could not read {path}: {e}")
         return {}
 
     cols = {c.lower().strip(): c for c in df.columns}
@@ -86,10 +86,33 @@ def _level_from_count(n: int) -> str:
     return "none"
 
 
-# Build the combined index once at import. Hub entries win over seed.
-_SEED_IDX = {k: dict(v, source="seed estimate") for k, v in H1B_SEED.items()}
+def _load_startups():
+    """Load H1b_Startups.csv list if present."""
+    startups_path = os.path.join(os.path.dirname(__file__), "..", "..", "H1b_Startups.csv")
+    if not os.path.exists(startups_path):
+        return {}
+    try:
+        df = pd.read_csv(startups_path, skiprows=2)
+    except Exception as e:
+        print(f"[h1b_db] Could not read {startups_path}: {e}")
+        return {}
+        
+    out = {}
+    if 'Company' in df.columns:
+        for _, row in df.iterrows():
+            company = str(row['Company'])
+            key = normalize_company(company)
+            if not key:
+                continue
+            out[key] = dict(level="occasional", approx_lca=1,
+                            cap_exempt=False, source="H1b_Startups list")
+    return out
+
+
+# Build the combined index once at import. Hub entries win over startup list.
 _HUB_IDX = _load_hub()
-_INDEX = {**_SEED_IDX, **_HUB_IDX}
+_STARTUP_IDX = _load_startups()
+_INDEX = {**_STARTUP_IDX, **_HUB_IDX}
 
 
 def lookup(company: str) -> dict:
