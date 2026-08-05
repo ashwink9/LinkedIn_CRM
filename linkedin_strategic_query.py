@@ -16,6 +16,9 @@ def display_contact_card(idx, contact, show_jobs=True):
     print(f"📍 Position:    {contact['Position']}")
     print(f"🏢 Company:     {contact['Company']}")
     print(f"👔 Level:       {contact['seniority_level']}")
+    print(f"🏭 Industry:    {contact.get('industry_domain', 'Other')}")
+    h1b_status = "Yes (Filed in 2025)" if contact.get('h1b_2025') else "No filings found for 2025"
+    print(f"🇺🇸 H1B Sponsor:  {h1b_status}")
     print(f"📅 Connected:   {contact['Connected On'].strftime('%Y-%m-%d')} ({int(contact['connection_age_days'])} days ago / {int(contact['connection_age_days']/30)} months)")
     print(f"⭐ Score:       {contact['strategic_score']:.0f}/100")
     print(f"🔗 Profile:     {contact['URL']}")
@@ -113,18 +116,44 @@ def main():
         '1': 'Top Decision-Makers (VP/Director+ in Data) - Your Best Bets',
         '2': 'HR & Recruiting Contacts (Direct Hiring Access)',
         '3': 'Senior Managers in Data Domain (Referral Power)',
-        '4': 'Companies Where You Have Insider Access (Multiple Senior Contacts)',
-        '5': 'Long-Term Connections (2+ years, Strongest Relationships)',
-        '6': 'Custom Search (Advanced Filters)',
-        '7': 'Export Top 50 Contacts to CSV',
-        '8': 'Exit'
+        '4': 'Custom Search (Advanced Filters)',
+        '5': 'Exit'
     }
     
     for key, desc in options.items():
         print(f"  {key}. {desc}")
     
-    choice = input("\nSelect option (1-8): ").strip()
+    choice = input("\nSelect option (1-5): ").strip()
     
+    # Prompt for results count and H1B status for strategic searches
+    if choice in ['1', '2', '3', '4']:
+        print("\nFilter by 2025 H1B Sponsorship Status:")
+        print("  1. Show all profiles [Default]")
+        print("  2. Only show profiles at companies that filed H1B in 2025")
+        print("  3. Only show profiles at companies that did NOT file H1B in 2025")
+        h1b_ch = input("Select (1-3): ").strip()
+        h1b_status = None
+        if h1b_ch == '2':
+            h1b_status = 'yes'
+        elif h1b_ch == '3':
+            h1b_status = 'no'
+
+        try:
+            limit_input = input("\nEnter number of results to display (5-50) [Default: 10]: ").strip()
+            if limit_input:
+                num_results = int(limit_input)
+                if num_results < 5:
+                    print("⚠️ Minimum is 5. Using 5.")
+                    num_results = 5
+                elif num_results > 50:
+                    print("⚠️ Maximum is 50. Using 50.")
+                    num_results = 50
+            else:
+                num_results = 10
+        except ValueError:
+            print("⚠️ Invalid input. Using default (10).")
+            num_results = 10
+
     # Execute based on choice
     if choice == '1':
         print("\n" + "="*80)
@@ -137,7 +166,8 @@ def main():
             min_seniority='VP/Director',
             data_domain_only=True,
             min_connection_age_days=90,
-            top_n=15
+            top_n=num_results,
+            h1b_status=h1b_status
         )
         
         for idx, (_, contact) in enumerate(results.iterrows(), 1):
@@ -165,8 +195,13 @@ def main():
             (crm.connections['connection_age_days'] >= 30)
         ].copy()
         
+        if h1b_status == 'yes':
+            hr_contacts = hr_contacts[hr_contacts['Company'].apply(crm.has_h1b_filing) == True]
+        elif h1b_status == 'no':
+            hr_contacts = hr_contacts[hr_contacts['Company'].apply(crm.has_h1b_filing) == False]
+            
         hr_contacts['strategic_score'] = hr_contacts.apply(crm.score_strategic_contact, axis=1)
-        hr_contacts = hr_contacts.nlargest(10, 'strategic_score')
+        hr_contacts = hr_contacts.nlargest(num_results, 'strategic_score')
         
         for idx, (_, contact) in enumerate(hr_contacts.iterrows(), 1):
             display_contact_card(idx, contact)
@@ -179,99 +214,20 @@ def main():
         print("Action: Ask about their team → Request referral → Apply to specific roles\n")
         
         results = crm.find_decision_makers(
-            min_seniority='Manager/Lead',
             data_domain_only=True,
             min_connection_age_days=180,
-            top_n=15
+            top_n=num_results,
+            allowed_seniority_levels=['Manager/Lead'],
+            h1b_status=h1b_status
         )
         
-        # Filter to only Manager/Lead level (exclude VP/Director)
-        results = results[results['seniority_level'] == 'Manager/Lead']
-        
-        for idx, (_, contact) in enumerate(results.head(10).iterrows(), 1):
+        for idx, (_, contact) in enumerate(results.iterrows(), 1):
             display_contact_card(idx, contact)
     
     elif choice == '4':
         print("\n" + "="*80)
-        print("🎯 COMPANIES WITH INSIDER ACCESS")
-        print("="*80)
-        print("Strategy: Multiple senior contacts = strong referral network")
-        print("Action: Apply on company job board → Ask contacts for referral\n")
-        
-        companies = crm.find_companies_with_insider_access(top_n=15)
-        
-        for idx, (_, company) in enumerate(companies.iterrows(), 1):
-            print(f"\n{idx}. {company['Company']}")
-            print(f"   ├─ Senior Contacts: {int(company['senior_contact_count'])} (VP/Director/Manager level)")
-            print(f"   ├─ Avg Relationship: {int(company['avg_relationship_age'])} days ({int(company['avg_relationship_age']/30)} months)")
-            print(f"   ├─ Highest Level: {company['highest_seniority']}")
-            print(f"   └─ Jobs Board: {company['company_jobs_url']}")
-        
-        # Show who to contact at top company
-        if len(companies) > 0:
-            top_company = companies.iloc[0]['Company']
-            print(f"\n\n{'='*80}")
-            print(f"YOUR CONTACTS AT {top_company.upper()}")
-            print(f"{'='*80}")
-            
-            company_contacts = crm.connections[
-                (crm.connections['Company'] == top_company) &
-                (crm.connections['seniority_level'].isin(['Manager/Lead', 'VP/Director', 'C-Level/Founder', 'HR/Recruiting']))
-            ].copy()
-            
-            company_contacts['strategic_score'] = company_contacts.apply(crm.score_strategic_contact, axis=1)
-            company_contacts = company_contacts.nlargest(5, 'strategic_score')
-            
-            for idx, (_, contact) in enumerate(company_contacts.iterrows(), 1):
-                print(f"\n{idx}. {contact['First Name']} {contact['Last Name']}")
-                print(f"   Position: {contact['Position']}")
-                print(f"   Level: {contact['seniority_level']}")
-                print(f"   Connected: {int(contact['connection_age_days'])} days ago")
-                print(f"   Profile: {contact['URL']}")
-    
-    elif choice == '5':
-        print("\n" + "="*80)
-        print("🎯 LONG-TERM CONNECTIONS (2+ Years)")
-        print("="*80)
-        print("Strategy: Established relationships = highest response rate")
-        print("Action: Reference shared history → Make specific ask\n")
-        
-        results = crm.find_decision_makers(
-            min_seniority='Manager/Lead',
-            data_domain_only=True,
-            min_connection_age_days=730,  # 2+ years
-            top_n=15
-        )
-        
-        for idx, (_, contact) in enumerate(results.iterrows(), 1):
-            years = int(contact['connection_age_days'] / 365)
-            print(f"\n{idx}. {contact['First Name']} {contact['Last Name']}")
-            print(f"   📍 {contact['Position']}")
-            print(f"   🏢 {contact['Company']}")
-            print(f"   👔 {contact['seniority_level']}")
-            print(f"   ⏰ Connected for {years} years ({int(contact['connection_age_days'])} days)")
-            print(f"   ⭐ Score: {contact['strategic_score']:.0f}/100")
-            print(f"   🔗 {contact['URL']}")
-            if pd.notna(contact['company_jobs_url']):
-                print(f"   💼 {contact['company_jobs_url']}")
-    
-    elif choice == '6':
-        print("\n" + "="*80)
         print("🎯 CUSTOM SEARCH")
         print("="*80)
-        
-        print("\nSeniority Level:")
-        print("  1. VP/Director+ only (highest decision power)")
-        print("  2. Manager+ (includes leads)")
-        print("  3. All senior levels")
-        
-        sen_choice = input("Select (1-3): ").strip()
-        seniority_map = {
-            '1': 'VP/Director',
-            '2': 'Manager/Lead',
-            '3': 'Senior'
-        }
-        min_seniority = seniority_map.get(sen_choice, 'Manager/Lead')
         
         print("\nMinimum Connection Age:")
         print("  1. 2+ years (strongest)")
@@ -283,15 +239,32 @@ def main():
         age_map = {'1': 730, '2': 365, '3': 180, '4': 90}
         min_age = age_map.get(age_choice, 180)
         
-        data_only = input("\nData domain only? (y/n): ").strip().lower() == 'y'
-        
-        num_results = int(input("How many results? (1-50): ").strip() or "15")
+        print("\nFilter by Industry Domain:")
+        print("  1. All Industries [Default]")
+        print("  2. AI")
+        print("  3. Healthcare")
+        print("  4. Retail")
+        print("  5. Finance")
+        print("  6. Consulting")
+        print("  7. Software")
+        print("  8. Education/Research")
+        print("  9. Manufacturing")
+        print("  10. Other")
+        ind_choice = input("Select (1-10): ").strip()
+        ind_map = {
+            '2': 'AI', '3': 'Healthcare', '4': 'Retail', '5': 'Finance',
+            '6': 'Consulting', '7': 'Software', '8': 'Education/Research',
+            '9': 'Manufacturing', '10': 'Other'
+        }
+        target_industry = ind_map.get(ind_choice, None)
         
         results = crm.find_decision_makers(
-            min_seniority=min_seniority,
-            data_domain_only=data_only,
+            min_seniority='Manager/Lead',
+            data_domain_only=False,
             min_connection_age_days=min_age,
-            top_n=num_results
+            top_n=num_results,
+            target_industry=target_industry,
+            h1b_status=h1b_status
         )
         
         print(f"\n{'='*80}")
@@ -301,36 +274,8 @@ def main():
         for idx, (_, contact) in enumerate(results.iterrows(), 1):
             display_contact_card(idx, contact, show_jobs=True)
     
-    elif choice == '7':
-        print("\n" + "="*80)
-        print("📊 EXPORTING TOP 50 CONTACTS")
-        print("="*80)
-        
-        results = crm.find_decision_makers(
-            min_seniority='Manager/Lead',
-            data_domain_only=True,
-            min_connection_age_days=90,
-            top_n=50
-        )
-        
-        output_file = 'strategic_contacts_export.csv'
-        results.to_csv(output_file, index=False)
-        
-        print(f"\n✅ Exported {len(results)} contacts to: {output_file}")
-        print(f"\nColumns included:")
-        print(f"   • Name, Position, Company")
-        print(f"   • Seniority Level")
-        print(f"   • Connection Age (days)")
-        print(f"   • Strategic Score")
-        print(f"   • LinkedIn Profile URL")
-        print(f"   • Company Jobs URL")
-    
-    elif choice == '8':
+    elif choice == '5':
         print("\n👋 Good luck with your job search!")
-        return
-    
-    else:
-        print("\n❌ Invalid choice")
         return
     
     # Offer to continue

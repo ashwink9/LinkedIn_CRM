@@ -97,7 +97,7 @@ def main():
     # Predefined queries based on Ashwin's job search
     queries = {
         '1': {
-            'name': 'Senior Data Analyst roles (MA/NYC)',
+            'name': 'Senior Data Analyst roles',
             'goal': 'Senior Data Analyst or Analytics Engineer role',
             'keywords': 'data analyst analytics engineer'
         },
@@ -112,14 +112,14 @@ def main():
             'keywords': 'ai ml machine learning consultant'
         },
         '4': {
-            'name': 'Find bridges to specific company',
-            'goal': 'referral at target company',
-            'keywords': 'referral'
-        },
-        '5': {
             'name': 'Marketing Analytics roles',
             'goal': 'Marketing Data Analyst or Consumer Insights role',
             'keywords': 'marketing analytics consumer insights'
+        },
+        '5': {
+            'name': 'Find bridges to specific company',
+            'goal': 'referral at target company',
+            'keywords': 'referral'
         },
         '6': {
             'name': 'Custom search',
@@ -134,7 +134,7 @@ def main():
     
     choice = input("\nEnter choice (1-6): ").strip()
     
-    if choice == '4':
+    if choice == '5':
         company = input("Enter target company name: ").strip()
         print(f"\n🎯 Finding bridges to {company}...")
         bridges = crm.find_company_bridges(company, top_n=10)
@@ -143,13 +143,12 @@ def main():
             print(bridges.to_string(index=False))
             
             # Generate message for top contact
-            if len(bridges) > 0:
-                top_contact = bridges.iloc[0]
-                print("\n\n" + "="*80)
-                print(f"📝 SUGGESTED MESSAGE for {top_contact['First Name']} {top_contact['Last Name']}")
-                print("="*80)
-                msg = generate_message_draft(top_contact, f"opportunities at {company}")
-                print(msg)
+            top_contact = bridges.iloc[0]
+            print("\n\n" + "="*80)
+            print(f"📝 SUGGESTED MESSAGE for {top_contact['First Name']} {top_contact['Last Name']}")
+            print("="*80)
+            msg = generate_message_draft(top_contact, f"opportunities at {company}")
+            print(msg)
         else:
             print(f"\n❌ No direct connections found at {company}")
             print("\nTIP: Try these alternatives:")
@@ -157,7 +156,7 @@ def main():
             print("  2. Look for VCs/investors who might know people there")
             print("  3. Search for alumni from your universities")
         return
-    
+        
     elif choice == '6':
         custom_goal = input("Describe what you're looking for: ").strip()
         selected_query = {
@@ -165,20 +164,37 @@ def main():
             'goal': custom_goal,
             'keywords': custom_goal
         }
-    elif choice in queries:
+    elif choice in ['1', '2', '3', '4']:
         selected_query = queries[choice]
     else:
         print("Invalid choice")
         return
-    
+        
+    # Prompts for results count for role-based searches
+    try:
+        limit_input = input("\nEnter number of results to display (5-50) [Default: 10]: ").strip()
+        if limit_input:
+            num_results = int(limit_input)
+            if num_results < 5:
+                print("⚠️ Minimum is 5. Using 5.")
+                num_results = 5
+            elif num_results > 50:
+                print("⚠️ Maximum is 50. Using 50.")
+                num_results = 50
+        else:
+            num_results = 10
+    except ValueError:
+        print("⚠️ Invalid input. Using default (10).")
+        num_results = 10
+        
     print(f"\n🎯 Searching for: {selected_query['name']}")
     print(f"Goal: {selected_query['goal']}\n")
     
     # Run the query
-    results = crm.find_top_contacts(selected_query['keywords'], top_n=10)
+    results = crm.find_top_contacts(selected_query['keywords'], top_n=num_results)
     
     print("\n" + "="*80)
-    print(f"TOP 10 CONTACTS TO MESSAGE")
+    print(f"TOP {len(results)} CONTACTS TO MESSAGE")
     print("="*80)
     
     # Display results
@@ -190,11 +206,14 @@ def main():
         print(f"   🔗 {contact['URL']}")
         if pd.notna(contact['Email Address']):
             print(f"   📧 {contact['Email Address']}")
+        h1b_status = "Yes (Filed in 2025)" if contact.get('h1b_2025') else "No filings found for 2025"
+        print(f"   🇺🇸 H1B Sponsor: {h1b_status}")
         print(f"   ⭐ Score: {contact['total_score']:.0f}/100 " +
-              f"(Relevance: {contact['relevance_score']}, " +
-              f"Seniority: {contact['seniority_score']}, " +
-              f"Activity: {contact['activity_score']})")
-    
+              f"(Relevance: {contact['relevance_score']:.0f}, " +
+              f"Seniority: {contact['seniority_score']:.0f}, " +
+              f"Age: {contact['age_score']:.0f}, " +
+              f"H1B: {contact['h1b_score']:.0f})")
+              
     # Generate message for top contact
     if len(results) > 0:
         print("\n\n" + "="*80)

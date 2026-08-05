@@ -1,4 +1,5 @@
 import pandas as pd
+import os
 import numpy as np
 from datetime import datetime, timedelta
 import re
@@ -24,8 +25,11 @@ class LocationEnhancedLinkedInCRM:
         """
         self.connections = pd.read_csv(connections_path)
         self.invitations = pd.read_csv(invitations_path)
-        self.connections['Connected On'] = pd.to_datetime(self.connections['Connected On'])
-        self.invitations['Sent At'] = pd.to_datetime(self.invitations['Sent At'])
+        self.connections['Connected On'] = pd.to_datetime(self.connections['Connected On'], format='mixed')
+        self.invitations['Sent At'] = pd.to_datetime(self.invitations['Sent At'], format='mixed')
+        
+        # Load H1B filings database
+        self._load_h1b_filings()
         
         # Add derived fields
         self._enrich_data()
@@ -38,6 +42,9 @@ class LocationEnhancedLinkedInCRM:
         self.connections['connection_age_days'] = (
             datetime.now() - self.connections['Connected On']
         ).dt.days
+        
+        # Check H1B status
+        self.connections['h1b_2025'] = self.connections['Company'].apply(self.has_h1b_filing)
         
         # Classify seniority
         self.connections['seniority_level'] = self.connections['Position'].apply(self._classify_seniority)
@@ -138,101 +145,237 @@ class LocationEnhancedLinkedInCRM:
             
         return f"https://www.linkedin.com/company/{company_slug}/jobs/"
     
-    def score_strategic_contact(self, row):
-        """Score contacts for strategic outreach"""
-        score = 0
+    def _normalize_company_name_h1b(self, name):
+        if not isinstance(name, str) or not name.strip():
+            return ""
+        n = name.lower()
+        n = re.sub(r"\(.*?\)", " ", n)
+        n = re.sub(r"[^a-z0-9 ]", " ", n)
+        suffixes = ["inc", "llc", "ltd", "limited", "corp", "corporation", "co", "company", "plc", "lp", "llp", "gmbh", "pvt", "private", "global tech", "technologies", "technology", "labs", "the", "usa", "us"]
+        tokens = [t for t in n.split() if t and t not in suffixes]
+        return " ".join(tokens).strip()
+
+    def _load_h1b_filings(self):
+        self.h1b_companies = set()
+        self.h1b_mapped_companies = set()
         
-        seniority_scores = {
-            'C-Level/Founder': 40,
-            'VP/Director': 35,
-            'HR/Recruiting': 30,
-            'Manager/Lead': 25,
-            'Senior': 15,
-            'Mid-Level': 10,
-            'Junior/Intern': 0,
-            'Unknown': 5
-        }
-        score += seniority_scores.get(row['seniority_level'], 5)
+        filings_path = '2025 H1b - H1B Filings 2025.csv'
+        if os.path.exists(filings_path):
+            try:
+                h1b_df = pd.read_csv(filings_path)
+                h1b_names = h1b_df['Employer (Petitioner) Name'].dropna().unique()
+                h1b_norm = {}
+                for hn in h1b_names:
+                    norm = self._normalize_company_name_h1b(hn)
+                    if norm:
+                        if norm not in h1b_norm:
+                            h1b_norm[norm] = []
+                        h1b_norm[norm].append(hn)
+                
+                # Normalize unique companies in our connections
+                conn_companies = self.connections['Company'].dropna().unique()
+                for cc in conn_companies:
+                    nc = self._normalize_company_name_h1b(cc)
+                    if not nc:
+                        continue
+                    # 1. Exact normalized match
+                    if nc in h1b_norm:
+                        self.h1b_mapped_companies.add(cc.lower().strip())
+                        continue
+                    # 2. Strict prefix/suffix match
+                    if len(nc) >= 4 and len(nc.split()) >= 2:
+                        found = False
+                        for nh in h1b_norm.keys():
+                            if nh.startswith(nc) or nh.endswith(nc):
+                                self.h1b_mapped_companies.add(cc.lower().strip())
+                                found = True
+                                break
+                        if found:
+                            continue
+            except Exception as e:
+                print(f"⚠️ Error loading H1B filings in Location CRM: {e}")
+
+    def has_h1b_filing(self, company):
+        if not company or pd.isna(company):
+            return False
+        return company.lower().strip() in self.h1b_mapped_companies
+
+    def _is_small_medium_or_startup(self, company):
+        if pd.isna(company) or company.strip() == '':
+            return True
         
-        connection_age = row['connection_age_days']
-        if connection_age >= 730:
-            score += 30
-        elif connection_age >= 365:
-            score += 25
-        elif connection_age >= 180:
-            score += 20
-        elif connection_age >= 90:
-            score += 15
-        else:
-            score += 10
-        
-        if row['is_data_domain']:
-            score += 20
-        
-        if pd.notna(row.get('Email Address')) and row.get('Email Address') != '':
-            score += 5
-        
-        url = str(row.get('URL', ''))
-        incoming = self.invitations[
-            (self.invitations['Direction'] == 'INCOMING') & 
-            (self.invitations['inviterProfileUrl'].str.contains(url.split('/')[-1], na=False))
+        comp_lower = str(company).lower()
+        skip_companies = ['self-employed', 'freelance', 'consultant', 'independent', 'unemployed', 'seeking opportunities']
+        if any(skip in comp_lower for skip in skip_companies):
+            return True
+            
+        mncs = [
+            'google', 'amazon', 'microsoft', 'meta', 'apple', 'netflix', 'salesforce',
+            'oracle', 'ibm', 'accenture', 'deloitte', 'ey', 'pwc', 'kpmg', 'cognizant',
+            'infosys', 'tcs', 'wipro', 'capgemini', 'fidelity', 'mckinsey', 'boston consulting group',
+            'bcg', 'bain', 'goldman sachs', 'jpmorgan', 'chase', 'morgan stanley', 'citi',
+            'bank of america', 'wells fargo', 'walmart', 'target', 'cvs', 'walgreens',
+            'unitedhealth', 'optum', 'cigna', 'humana', 'blue cross', 'blue shield',
+            'tesla', 'spacex', 'ford', 'general motors', 'gm', 'toyota', 'honda',
+            'uber', 'lyft', 'airbnb', 'stripe', 'shopify', 'snowflake', 'databricks'
         ]
-        if len(incoming) > 0:
-            score += 5
+        return not any(m in comp_lower for m in mncs)
+
+    def score_strategic_contact(self, row, weights=None, custom_keywords=None):
+        """
+        Score contacts for strategic outreach using identical rules to Base CRM.
+        """
+        if weights is None:
+            weights = {'relevance': 30, 'seniority': 25, 'age': 25, 'h1b': 20}
+            
+        w_rel = weights.get('relevance', 30)
+        w_sen = weights.get('seniority', 25)
+        w_age = weights.get('age', 25)
+        w_h1b = weights.get('h1b', 20)
         
-        return score
+        # 1. Relevance Factor
+        position = str(row.get('Position', '')).lower()
+        company = str(row.get('Company', '')).lower()
+        if custom_keywords:
+            matches = sum(1 for kw in custom_keywords if kw.lower() in position or kw.lower() in company)
+            rel_factor = min(matches * 0.5, 1.0)
+        else:
+            rel_factor = 1.0 if row.get('is_data_domain', False) else 0.0
+        
+        # 2. Seniority Factor
+        pos_lower = position
+        is_founder = 'founder' in pos_lower or 'co-founder' in pos_lower or 'co founder' in pos_lower
+        seniority = row.get('seniority_level', 'Mid-Level')
+            
+        if is_founder:
+            if self._is_small_medium_or_startup(row.get('Company')):
+                s_factor = 1.0
+            else:
+                s_factor = 0.0
+        else:
+            if seniority in ['VP/Director', 'HR/Recruiting', 'C-Level/Founder']:
+                s_factor = 1.0
+            elif seniority in ['Manager/Lead', 'Senior']:
+                s_factor = 0.7
+            elif seniority in ['Mid-Level', 'Unknown']:
+                s_factor = 0.3
+            else:
+                s_factor = 0.1
+                
+        # 3. Connection Age Factor
+        conn_date = row.get('Connected On')
+        if pd.notna(conn_date):
+            if isinstance(conn_date, str):
+                try:
+                    conn_date = pd.to_datetime(conn_date)
+                    year = conn_date.year
+                except:
+                    year = datetime.now().year
+            else:
+                year = conn_date.year
+        else:
+            year = datetime.now().year
+        age_factor = 1.0 if year >= 2020 else 0.6
+        
+        # 4. H1B Factor
+        has_h1b = self.has_h1b_filing(row.get('Company'))
+        h1b_factor = 0.75 if has_h1b else 0.25
+        
+        # Calculate component score values (scaled relative to weights)
+        total_w = w_rel + w_sen + w_age + w_h1b
+        score_val = 0.0
+        if total_w > 0:
+            rel_val = (rel_factor * w_rel)
+            sen_val = (s_factor * w_sen)
+            age_val = (age_factor * w_age)
+            h1b_val = (h1b_factor * w_h1b)
+            score_val = (rel_val + sen_val + age_val + h1b_val) * (100.0 / total_w)
+            
+        return score_val
     
     def find_contacts_by_location(self, state_code, 
                                  min_seniority='Manager/Lead',
                                  data_domain_only=True,
                                  min_connection_age_days=90,
-                                 top_n=20):
+                                 top_n=20,
+                                 skip_n_top=0,
+                                 weights=None,
+                                 custom_keywords=None,
+                                 target_companies=None,
+                                 exclude_contacted=False,
+                                 allowed_seniority_levels=None,
+                                 h1b_status=None):
         """
-        Find contacts in a specific state
-        
-        Args:
-            state_code: Two-letter state code (MA, NY, CA, etc.)
-            min_seniority: Minimum seniority level
-            data_domain_only: Filter for data domain
-            min_connection_age_days: Minimum connection age
-            top_n: Number of results
+        Find contacts in a specific state with advanced sorting, filtering, and pagination.
         """
         df = self.connections.copy()
         
         # Filter by location
-        if hasattr(df, 'state'):
-            df = df[df['state'] == state_code]
-        else:
-            # Fallback if state not available
-            df = df[df['location'].fillna('').str.contains(state_code, case=False, na=False)]
+        if state_code and str(state_code).strip().upper() not in ['', 'ALL']:
+            sc = str(state_code).strip().upper()
+            if hasattr(df, 'state'):
+                df = df[df['state'] == sc]
+            else:
+                df = df[df['location'].fillna('').str.contains(sc, case=False, na=False)]
+        
+        # Filter by H1B Sponsorship
+        if h1b_status == 'yes':
+            df = df[df['Company'].apply(self.has_h1b_filing) == True]
+        elif h1b_status == 'no':
+            df = df[df['Company'].apply(self.has_h1b_filing) == False]
         
         # Filter by data domain
         if data_domain_only:
             df = df[df['is_data_domain'] == True]
         
         # Filter by seniority
-        seniority_hierarchy = ['Junior/Intern', 'Mid-Level', 'Senior', 'Manager/Lead', 'VP/Director', 'C-Level/Founder', 'HR/Recruiting']
-        if min_seniority in seniority_hierarchy:
-            min_idx = seniority_hierarchy.index(min_seniority)
-            allowed_levels = seniority_hierarchy[min_idx:]
-            df = df[df['seniority_level'].isin(allowed_levels)]
+        if allowed_seniority_levels:
+            df = df[df['seniority_level'].isin(allowed_seniority_levels)]
+        else:
+            seniority_hierarchy = ['Junior/Intern', 'Mid-Level', 'Senior', 'Manager/Lead', 'VP/Director', 'C-Level/Founder', 'HR/Recruiting']
+            if min_seniority in seniority_hierarchy:
+                min_idx = seniority_hierarchy.index(min_seniority)
+                allowed_levels = seniority_hierarchy[min_idx:]
+                df = df[df['seniority_level'].isin(allowed_levels)]
         
         # Filter by connection age
         df = df[df['connection_age_days'] >= min_connection_age_days]
         
+        # Filter by target companies
+        if target_companies:
+            comp_lower = [c.lower().strip() for c in target_companies if c.strip()]
+            if comp_lower:
+                df = df[df['Company'].str.lower().fillna('').apply(lambda x: any(target in x for target in comp_lower))]
+                
+        # Filter by exclude contacted
+        if exclude_contacted:
+            outgoing_urls = set()
+            if 'Direction' in self.invitations.columns and 'inviteeProfileUrl' in self.invitations.columns:
+                outgoing = self.invitations[self.invitations['Direction'] == 'OUTGOING']
+                outgoing_urls = set(outgoing['inviteeProfileUrl'].dropna().str.lower().str.rstrip('/'))
+            def clean_url(u):
+                if pd.isna(u):
+                    return ''
+                return str(u).lower().strip().rstrip('/')
+            df = df[~df['URL'].apply(clean_url).isin(outgoing_urls)]
+        
         # Score
-        df['strategic_score'] = df.apply(self.score_strategic_contact, axis=1)
+        df['strategic_score'] = df.apply(
+            lambda r: self.score_strategic_contact(r, weights=weights, custom_keywords=custom_keywords),
+            axis=1
+        )
         
-        # Sort
-        top_contacts = df.nlargest(top_n, 'strategic_score')
+        # Sort and return subset
+        sorted_df = df.sort_values('strategic_score', ascending=False)
+        paginated_df = sorted_df.iloc[skip_n_top : skip_n_top + top_n]
         
-        return top_contacts[[
+        return paginated_df[[
             'First Name', 'Last Name', 'Position', 'Company', 
-            'seniority_level', 'is_data_domain', 'location',
+            'seniority_level', 'is_data_domain', 'location', 'h1b_2025',
             'Connected On', 'connection_age_days',
             'URL', 'Email Address', 'company_jobs_url',
             'strategic_score'
-        ]].sort_values('strategic_score', ascending=False)
+        ]]
     
     def get_location_summary(self):
         """Get summary of contacts by location"""

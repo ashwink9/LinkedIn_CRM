@@ -9,8 +9,8 @@ class LinkedInCRM:
         """Initialize the LinkedIn CRM with your data"""
         self.connections = pd.read_csv(connections_path)
         self.invitations = pd.read_csv(invitations_path)
-        self.connections['Connected On'] = pd.to_datetime(self.connections['Connected On'])
-        self.invitations['Sent At'] = pd.to_datetime(self.invitations['Sent At'])
+        self.connections['Connected On'] = pd.to_datetime(self.connections['Connected On'], format='mixed')
+        self.invitations['Sent At'] = pd.to_datetime(self.invitations['Sent At'], format='mixed')
         
     def score_relevance(self, row, goal_keywords, max_points=30):
         """Score based on title/company match to your goal"""
